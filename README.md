@@ -94,11 +94,14 @@ exec zignore check-staged
 ## Development
 
 ```sh
-nix develop            # dev shell with zig, zls, git
-make test              # unit + fixture tests
+nix develop            # dev shell with Zig and workflow linters
+make check             # workflow lint + unit and fixture tests
 make help              # list all targets
-make update-subtrees   # pull the latest github/gitignore
 ```
+
+To refresh the bundled templates, run `make update-subtrees` from a clean
+branch. It creates a squashed subtree update when upstream has changes. Run
+`make check` and open a PR with the update.
 
 ## License
 

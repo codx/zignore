@@ -9,14 +9,28 @@ on:
 permissions: {}
 
 jobs:
-  test:
-    if: github.repository_owner == 'codx'
-    name: Test
-    runs-on: ubuntu-24.04
+  lint:
+    name: Workflow lint
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - run: nix develop --command make lint
+
+  test:
+    if: github.repository_owner == 'codx'
+    name: Test
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
       - run: nix shell --inputs-from . nixpkgs#zig --command zig build test
@@ -24,7 +38,7 @@ jobs:
   cross-compile:
     if: github.repository_owner == 'codx'
     name: Cross-compile ${{ matrix.target }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -37,26 +51,32 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
-      - run: nix shell --inputs-from . nixpkgs#zig --command zig build -Dtarget=${{ matrix.target }} --release=safe -Dstrip=true
+      - env:
+          TARGET: ${{ matrix.target }}
+        run: nix shell --inputs-from . nixpkgs#zig --command zig build -Dtarget="$TARGET" --release=safe -Dstrip=true
 
   repro-check:
     if: github.repository_owner == 'codx'
     name: Reproducible build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0  # need history for SOURCE_DATE_EPOCH
+          persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
       - name: Build x86_64-linux-musl twice and diff sha256
         run: |
           set -euxo pipefail
-          export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
+          SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
+          export SOURCE_DATE_EPOCH
           build_once() {
             rm -rf zig-out .zig-cache
             nix shell --inputs-from . nixpkgs#zig --command \
@@ -79,11 +99,13 @@ jobs:
   drift-check:
     if: github.repository_owner == 'codx'
     name: Version drift
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Verify version manifests are consistent
         run: |
           set -euo pipefail
@@ -100,37 +122,48 @@ jobs:
           # the checks below activate automatically when those files land.
           if [ -f dist/npm/package.json ]; then
             npm=$(sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' dist/npm/package.json | head -1)
-            test "$npm" = "$zon" || { echo "::error::dist/npm/package.json version ($npm) != build.zig.zon ($zon)"; exit 1; }
+            if [ "$npm" != "$zon" ]; then
+              echo "::error::dist/npm/package.json version ($npm) != build.zig.zon ($zon)"
+              exit 1
+            fi
           fi
           if [ -f dist/pypi/pyproject.toml ]; then
             pypi=$(sed -nE 's/^version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' dist/pypi/pyproject.toml | head -1)
-            test "$pypi" = "$zon" || { echo "::error::dist/pypi/pyproject.toml version ($pypi) != build.zig.zon ($zon)"; exit 1; }
+            if [ "$pypi" != "$zon" ]; then
+              echo "::error::dist/pypi/pyproject.toml version ($pypi) != build.zig.zon ($zon)"
+              exit 1
+            fi
           fi
 
   nix-check:
     if: github.repository_owner == 'codx'
     name: Nix flake check
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
       - run: nix flake check --no-build --print-build-logs
+      - run: nix build --print-build-logs
 
   gate:
     name: Required CI checks
-    needs: [test, cross-compile, repro-check, drift-check, nix-check]
+    needs: [lint, test, cross-compile, repro-check, drift-check, nix-check]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions: {}
     steps:
       - name: Verify all required jobs succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          failed=$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key) did not succeed (\(.value.result))"' <<<"$NEEDS")
+          failed=$(jq -r '
+            to_entries[] | select(.value.result != "success") | "\(.key) did not succeed (\(.value.result))"
+          ' <<<"$NEEDS")
           if [ -n "$failed" ]; then
             while IFS= read -r line; do echo "::error::$line"; done <<<"$failed"
             exit 1

@@ -11,6 +11,15 @@ test: ## Run unit tests
 	zig build test
 .PHONY: test
 
+check: lint test ## Run workflow lint and project tests
+.PHONY: check
+
+lint: ## Lint GitHub Actions, workflow security, and YAML
+	actionlint -ignore 'label "ubuntu-[0-9]+\.[0-9]+" is unknown'
+	zizmor --offline --min-severity low .github/workflows
+	yamllint --strict .github
+.PHONY: lint
+
 clean: ## Remove build artifacts
 	rm -rf zig-out .zig-cache release-build
 .PHONY: clean
@@ -77,11 +86,12 @@ PREFIX   := $(shell git rev-parse --show-prefix)
 SUBTREES += github/gitignore
 
 $(addprefix vendor/,$(SUBTREES)): vendor/%:
-	cd $(TOPLEVEL) && git subtree add --prefix=$(PREFIX)$@ https://github.com/$* main -m "build(vendor): add https://github.com/$*" --squash
+	git -C "$(TOPLEVEL)" subtree add --prefix="$(PREFIX)$@" "https://github.com/$*" main -m "build(vendor): add https://github.com/$*" --squash
 
 update-subtrees: $(addprefix vendor/,$(SUBTREES)) ## Pull latest changes from git subtrees
-	$(foreach repo,$(SUBTREES),\
-		cd $(TOPLEVEL) && git subtree pull --prefix=$(PREFIX)vendor/$(repo) https://github.com/$(repo) main -m "build(vendor): update https://github.com/$(repo)" --squash || :; )
+	@set -e; for repo in $(SUBTREES); do \
+		git -C "$(TOPLEVEL)" subtree pull --prefix="$(PREFIX)vendor/$$repo" "https://github.com/$$repo" main -m "build(vendor): update https://github.com/$$repo" --squash; \
+	done
 .PHONY: update-subtrees
 
 # Shell color variables
