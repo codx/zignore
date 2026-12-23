@@ -72,6 +72,10 @@
             pkgs.zls          # language server
             pkgs.git          # runtime dep of zignore
             pkgs.gnumake      # Makefile uses GNU-make features
+            pkgs.actionlint
+            pkgs.shellcheck    # actionlint checks inline workflow scripts
+            pkgs.zizmor
+            pkgs.yamllint
             pkgs.gnutar       # `make release-build` needs GNU tar flags
             pkgs.cosign       # release.yml signs SHA256SUMS — handy for local verify
             pkgs.fzf          # optional picker for `zignore add`
@@ -82,6 +86,7 @@
             echo "zignore dev shell — zig $(zig version)"
             echo "  zig build              build the binary"
             echo "  zig build test         run unit tests"
+            echo "  make check             lint workflows and run project tests"
             echo "  zig build run -- …     exercise the CLI"
             echo "  nix build              build the wrapped package"
             echo "  nix run -- …           run the wrapped binary"
